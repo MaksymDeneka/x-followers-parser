@@ -31,7 +31,8 @@ x-followers --help
 Input accepts bare handles, `@handles`, or `x.com/` / `twitter.com/` URLs,
 comma/space/semicolon separated, one per line or inline. `#` lines ignored.
 
-Credential/combo dumps (`handle:password:email:...` per row) are detected
+Credential/combo dumps (`handle:password:email:...` per row, or comma rows
+with an email like `handle,password,email`) are detected
 automatically — the handle is taken from the first `:`-separated field:
 
 ```bash
