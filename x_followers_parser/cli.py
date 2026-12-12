@@ -15,18 +15,20 @@ from .handles import (creds_field, is_url, looks_like_creds, parse_handles,
                         parse_handles_strict)
 from .parser import BulkAborted, get_followers
 from .providers import (ChainProvider, FxTwitterProvider, ProviderError,
-                        TwitterApiIOProvider, XApiV2Provider, batch_head,
+                        TwitterApiIOProvider, VxTwitterProvider, XApiV2Provider,
+                        batch_head,
                         get_provider, is_transient_error)
 from .state import StateWriter, load_state, merge_in_order
 
 PROVIDER_CLASSES = {
     "fxtwitter": FxTwitterProvider,
+    "vxtwitter": VxTwitterProvider,
     "x-api-v2": XApiV2Provider,
     "twitterapi.io": TwitterApiIOProvider,
 }
 
 # Default shared request rate (req/s) when neither --rps nor --delay is given.
-DEFAULT_RPS = {"fxtwitter": 8.0, "twitterapi.io": 5.0}
+DEFAULT_RPS = {"fxtwitter": 8.0, "vxtwitter": 3.0, "twitterapi.io": 5.0}
 
 
 EXAMPLES = """examples:
@@ -64,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="output format (default: table; jsonl streams one object per line, best for 1000s)")
     p.add_argument("--provider", default="auto",
                    help="provider or comma-separated fallback chain (default: auto). "
-                        "Choices: fxtwitter (free, no key), x-api-v2 (official, needs --bearer), "
+                        "Choices: fxtwitter (free, no key), vxtwitter (free, no key), x-api-v2 (official, needs --bearer), "
                         "twitterapi.io (cheap bulk, needs --api-key). "
                         "e.g. --provider x-api-v2,fxtwitter")
     p.add_argument("--bearer", default=None,
@@ -75,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=8, help="concurrency for per-handle providers (default: 8)")
     p.add_argument("--rps", type=float, default=None,
                    help="shared requests/sec cap across workers "
-                        "(defaults: fxtwitter 8, twitterapi.io 5)")
+                        "(defaults: fxtwitter 8, vxtwitter 3, twitterapi.io 5)")
     p.add_argument("--delay", type=float, default=None,
                    help="legacy: 1/delay used as shared rps when --rps is unset; "
                         "for x-api-v2 it paces batch calls (default 1.0s)")
@@ -871,7 +873,7 @@ def dry_run_unresolved(args: argparse.Namespace, handles: List[str], todo: List[
     spec = (args.provider or "auto").lower()
     names = [n.strip() for n in spec.replace("+", ",").split(",") if n.strip()]
     if spec == "auto":
-        names = ["<auto: x-api-v2 if token else fxtwitter>"]
+        names = ["<auto: x-api-v2 if token else fxtwitter,vxtwitter>"]
     bad_names = []
     for n in names:
         key = _PROVIDER_ALIASES.get(n, n)
@@ -885,7 +887,7 @@ def dry_run_unresolved(args: argparse.Namespace, handles: List[str], todo: List[
                 print("    limit: %s" % cls.rate_note)
         else:
             bad_names.append(n)
-            print("  provider [%s]: unknown (valid: fxtwitter|x-api-v2|twitterapi.io)" % n)
+            print("  provider [%s]: unknown (valid: fxtwitter|vxtwitter|x-api-v2|twitterapi.io)" % n)
     if bad_names:
         # typos must fail like any other usage error, even in dry-run
         return 2
