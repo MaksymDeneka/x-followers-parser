@@ -55,7 +55,8 @@ Exit codes: `0` full success, `1` some lookups failed, `2` usage error,
 
 | provider | auth | notes |
 |---|---|---|
-| `auto` (default) | — | official X API v2 when `X_BEARER_TOKEN` is set, else free FxTwitter |
+| `auto` (default) | — | official X API v2 when `X_BEARER_TOKEN` is set, else free FxTwitter with VxTwitter as fallback. FxTwitter often answers "not found" for live accounts, so in a chain a plain not-found from it is re-checked by the next provider (suspended is never re-checked) |
+| `vxtwitter` | none | free, unofficial. `GET api.vxtwitter.com/{handle}`; no timeline. Answers for profiles FxTwitter wrongly calls not found; suspended accounts come back as HTTP 500 "User is suspended" |
 | `fxtwitter` | none | free, unofficial. `GET /2/profile/{handle}`; explicit suspended signal (`reason: suspended`). Best free pick for suspension audits |
 | `x-api-v2` | bearer token | official `GET /2/users/by...?user.fields=public_metrics`. Up to 100 usernames batched per call; single lookups report suspension detail, batch results may lump suspended as not found (see below) |
 | `twitterapi.io` | API key (`--api-key` / `TWITTERAPI_IO_KEY`) | third-party, cheapest paid bulk (~$0.18/1k profiles); `unavailableReason: suspended` signal |

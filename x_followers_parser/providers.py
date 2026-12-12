@@ -242,6 +242,10 @@ class FxTwitterProvider(BaseProvider):
     """
     name = "fxtwitter"
     BASE = "https://api.fxtwitter.com/2/profile"
+    # FxTwitter answers 404 "User not found" for many live accounts (seen
+    # 2026-12-12: 85 of 92 adult-flagged profiles). A chain therefore asks
+    # the next provider before it believes a plain not-found.
+    not_found_unreliable = True
     supports_timeline = True
     requests_per_handle = 1.0
     cost_per_1k_usd = 0.0
@@ -314,6 +318,55 @@ class FxTwitterProvider(BaseProvider):
         if nxt == cursor:  # unchanged cursor: upstream has no more pages
             nxt = None
         return posts, nxt
+
+
+class VxTwitterProvider(BaseProvider):
+    """Free, no-auth provider backed by the VxTwitter API.
+
+    GET https://api.vxtwitter.com/{handle}
+      -> {"followers_count": N, "screen_name": ...} on success;
+         404 {"error": "User not found."} when unknown;
+         500 {"error": "User is suspended"} when suspended;
+         500 {"error": "Extract error"} on a transient upstream failure.
+    Works for profiles FxTwitter wrongly reports as not found. No timeline.
+    """
+    name = "vxtwitter"
+    BASE = "https://api.vxtwitter.com"
+    requests_per_handle = 1.0
+    cost_per_1k_usd = 0.0
+    rate_note = "Unofficial, no published limit: keep the shared rps cap low."
+
+    def fetch_one(self, username: str, timeout: int = 15) -> FetchResult:
+        url = "%s/%s" % (self.BASE, urllib.parse.quote(username, safe=""))
+        try:
+            data = _http_get_json(url, timeout=timeout)
+        except RateLimited as e:
+            return FetchResult(username=username, ok=False, error=str(e),
+                               retry_after=e.retry_after)
+        except ProviderError as e:
+            # A suspended account comes back as HTTP 500; the "500" in the
+            # message would otherwise read as transient.
+            if "suspend" in str(e).lower():
+                return FetchResult(username=username, ok=False,
+                                   error="Suspended: %s" % e)
+            return FetchResult(username=username, ok=False, error=str(e))
+        if not isinstance(data, dict):
+            return FetchResult(username=username, ok=False, error="unexpected response shape")
+        followers = data.get("followers_count")
+        if followers is None:
+            return FetchResult(username=username, ok=False,
+                               error=str(data.get("error") or "no followers field in response"))
+        try:
+            return FetchResult(
+                username=data.get("screen_name") or username,
+                followers_count=int(followers),
+                name=data.get("name"),
+                following_count=_to_int(data.get("following_count")),
+                tweet_count=_to_int(data.get("tweet_count")),
+                ok=True,
+            )
+        except (ValueError, TypeError) as e:
+            return FetchResult(username=username, ok=False, error="parse error: %s" % e)
 
 
 def _sleep_incremental(seconds: float, slice_s: float = 5.0) -> None:
@@ -593,9 +646,23 @@ class ChainProvider(BaseProvider):
         return "chain: " + " -> ".join(
             "%s (%s)" % (p.name, p.rate_note or "n/a") for p in self.providers)
 
+    @staticmethod
+    def _final(provider: BaseProvider, res: FetchResult, has_next: bool) -> bool:
+        """True when `res` ends the chain for this handle."""
+        if res.ok:
+            return True
+        if is_transient_error(res.error or "") and res.status != "suspended":
+            return False
+        # A plain not-found from a provider known to give false ones is
+        # rechecked by the next provider. Suspended is never rechecked.
+        if (has_next and res.status == "not_found"
+                and getattr(provider, "not_found_unreliable", False)):
+            return False
+        return True
+
     def fetch_one(self, username: str, timeout: int = 15) -> FetchResult:
         last: Optional[FetchResult] = None
-        for p in self.providers:
+        for i, p in enumerate(self.providers):
             try:
                 res = p.fetch_one(username, timeout=timeout)
             except ProviderError as e:
@@ -606,7 +673,7 @@ class ChainProvider(BaseProvider):
                 res = FetchResult(username=username, ok=False,
                                   error="request failed: %s: %s" % (
                                       type(e).__name__, e))
-            if res.ok or not is_transient_error(res.error or ""):
+            if self._final(p, res, i < len(self.providers) - 1):
                 return res
             last = res
         return last or FetchResult(username=username, ok=False, error="all providers failed")
@@ -631,7 +698,7 @@ class ChainProvider(BaseProvider):
             return results
         out = []
         for u, r in zip(usernames, results):
-            if r.ok or not is_transient_error(r.error or ""):
+            if self._final(head, r, True):
                 out.append(r)
             else:
                 out.append(ChainProvider(rest).fetch_one(u, timeout=timeout))
@@ -664,6 +731,7 @@ class ChainProvider(BaseProvider):
 _PROVIDER_ALIASES = {
     "fxtwitter": "fxtwitter", "fx": "fxtwitter", "free": "fxtwitter",
     "x-api-v2": "x-api-v2", "x-api": "x-api-v2", "official": "x-api-v2",
+    "vxtwitter": "vxtwitter", "vx": "vxtwitter",
     "twitterapi.io": "twitterapi.io", "twitterapiio": "twitterapi.io",
     "tio": "twitterapi.io",
 }
@@ -737,12 +805,14 @@ def _build_single(name: str, bearer_token: Optional[str],
     key = _PROVIDER_ALIASES.get(name)
     if key == "fxtwitter":
         return FxTwitterProvider()
+    if key == "vxtwitter":
+        return VxTwitterProvider()
     if key == "x-api-v2":
         return XApiV2Provider(bearer_token=bearer_token)
     if key == "twitterapi.io":
         return TwitterApiIOProvider(api_key=api_key)
     raise ProviderError(
-        "unknown provider %r (use fxtwitter|x-api-v2|twitterapi.io, "
+        "unknown provider %r (use fxtwitter|vxtwitter|x-api-v2|twitterapi.io, "
         "comma-separated for a fallback chain)" % name)
 
 
@@ -750,14 +820,15 @@ def get_provider(name: str = "auto", bearer_token: Optional[str] = None,
                  api_key: Optional[str] = None) -> BaseProvider:
     """Resolve provider by name. Comma-separated names build a fallback chain.
 
-    'auto' uses X API v2 when a bearer token is present, else free FxTwitter.
+    'auto' uses X API v2 when a bearer token is present, else free FxTwitter
+    with VxTwitter as fallback (FxTwitter often wrongly says "not found").
     e.g. get_provider("x-api-v2,fxtwitter"), get_provider("twitterapi.io,fxtwitter").
     """
     name = (name or "auto").lower()
     if name == "auto":
         has_token = bool((bearer_token or os.environ.get("X_BEARER_TOKEN")
                           or os.environ.get("TWITTER_BEARER_TOKEN") or "").strip())
-        name = "x-api-v2" if has_token else "fxtwitter"
+        name = "x-api-v2" if has_token else "fxtwitter,vxtwitter"
     parts = [p.strip().lower() for p in name.replace("+", ",").split(",") if p.strip()]
     if not parts:
         raise ProviderError("empty provider name")
