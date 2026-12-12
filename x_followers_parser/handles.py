@@ -10,6 +10,11 @@ _URL_RE = re.compile(
 )
 
 
+# A comma-separated token that is an email address. Handle lists never have
+# one, so it marks a `handle,password,email,...` login row.
+_EMAIL_TOKEN_RE = re.compile(r"(?:^|,)\s*[^\s,@:]+@[^\s,@:]+\.[^\s,@:]+\s*(?:,|$)")
+
+
 def is_url(text: str) -> bool:
     """True when the text is (or contains) an x.com/twitter.com profile URL."""
     return bool(_URL_RE.search(text or ""))
@@ -42,13 +47,16 @@ def looks_like_creds(lines: Iterable[str]) -> bool:
 
     A line counts when it contains ":" yet is neither a profile URL nor
     (redundantly) a bare handle — handles and URLs never contain colons, so
-    a handle list scores ~0 while a combo dump scores ~1. Majority vote so
-    one odd line can't flip a whole file.
+    a handle list scores ~0 while a combo dump scores ~1. A comma-separated
+    row with an email address (`handle,password,email`) counts too, so its
+    password is never read as a handle. Majority vote so one odd line can't
+    flip a whole file.
     """
     content = [ln.strip() for ln in (lines or []) if (ln or "").strip()]
     if not content:
         return False
-    hits = sum(1 for ln in content if ":" in ln and not is_url(ln))
+    hits = sum(1 for ln in content
+               if (":" in ln and not is_url(ln)) or _EMAIL_TOKEN_RE.search(ln))
     return hits / len(content) >= 0.5
 
 
