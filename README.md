@@ -60,7 +60,7 @@ Exit codes: `0` full success, `1` some lookups failed, `2` usage error,
 | `vxtwitter` | none | free, unofficial. `GET api.vxtwitter.com/{handle}`; no timeline. Answers for profiles FxTwitter wrongly calls not found; suspended accounts come back as HTTP 500 "User is suspended" |
 | `fxtwitter` | none | free, unofficial. `GET /2/profile/{handle}`; explicit suspended signal (`reason: suspended`). Best free pick for suspension audits |
 | `x-api-v2` | bearer token | official `GET /2/users/by...?user.fields=public_metrics`. Up to 100 usernames batched per call; single lookups report suspension detail, batch results may lump suspended as not found (see below) |
-| `twitterapi.io` | API key (`--api-key` / `TWITTERAPI_IO_KEY`) | third-party, cheapest paid bulk (~$0.18/1k profiles); `unavailableReason: suspended` signal |
+| `blipbird` | `BLIPBIRD_API_KEY` only | paid profile lookup, one request per handle |
 
 Comma-separated `--provider` builds a **fallback chain**: only *transient*
 failures (429/5xx/timeout) fail over; permanent ones (not found, suspended)
@@ -83,7 +83,7 @@ Rate limits and costs (verified Aug 2026):
 |---|---|---|---|
 | `fxtwitter` | ~1000 req/min per IP, 1 req/handle | free | ~20 min single IP, $0 |
 | `x-api-v2` | 300 req/15min per app, 100 handles/req → ~30k handles/15min | $0.010/handle | ~5 min, ~$100 |
-| `twitterapi.io` | no fixed window (back off on 429) | ~$0.00018/handle | minutes, ~$1.80 |
+| `blipbird` | back off on 429 | ~$0.00018/handle | ~$1.80 for 10k returned profiles |
 
 Notes: official tokens from the *same app* share quota — `--bearer` rotation
 only helps across apps. FxTwitter responses are Cloudflare-cached (~1h), so
@@ -94,7 +94,9 @@ Recommended flow for a big list:
 ```bash
 # 1. plan first: calls, wall time, cost estimate (works without keys)
 x-followers -i big.txt --provider fxtwitter --dry-run
-x-followers -i big.txt --provider twitterapi.io,fxtwitter --dry-run
+# TwitterAPI.io has shut down. Set BLIPBIRD_API_KEY for a paid read.
+# The legacy --api-key and TWITTERAPI_IO_KEY are never used for Blipbird.
+x-followers -i big.txt --provider blipbird,fxtwitter --dry-run
 
 # 2. run with checkpoints (jsonl streams well for 1000s of rows)
 x-followers -i big.txt --format jsonl -o out.jsonl \
@@ -129,8 +131,8 @@ provider in a chain, and are checkpointed as settled (a `--resume` won't
 re-ask them). Caveat: the official API's *batch* endpoint may report a
 suspended handle as plain not found — for suspension audits prefer
 `--provider fxtwitter` (explicit `reason: suspended`, verified live) or
-`twitterapi.io` (`unavailableReason`), optionally chained
-(`--provider twitterapi.io,fxtwitter`).
+`blipbird` (`unavailableReason`), optionally chained
+(`--provider blipbird,fxtwitter`).
 
 ## Post analytics
 

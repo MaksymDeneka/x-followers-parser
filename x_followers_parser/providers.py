@@ -63,7 +63,9 @@ def classify_status(error: str) -> str:
 
 def _http_get_json(url: str, headers: Optional[Dict[str, str]] = None,
                    timeout: int = 15) -> object:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    for key, value in (headers or {}).items():
+        req.add_unredirected_header(key, value)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
@@ -607,6 +609,19 @@ class TwitterApiIOProvider(BaseProvider):
             return FetchResult(username=username, ok=False, error="parse error: %s" % e)
 
 
+class BlipbirdProvider(TwitterApiIOProvider):
+    """Opt-in profile reader. Never reuse a legacy key in a provider chain."""
+
+    name = "blipbird"
+    BASE = "https://api.blipbird.com"
+    rate_note = "paid profile reads, respect 429 Retry-After"
+
+    def __init__(self):
+        self.api_key = os.environ.get("BLIPBIRD_API_KEY", "").strip()
+        if not self.api_key:
+            raise ProviderError("missing API key (set BLIPBIRD_API_KEY)")
+
+
 class ChainProvider(BaseProvider):
     """Fallback chain: try providers in order, per handle.
 
@@ -734,6 +749,7 @@ _PROVIDER_ALIASES = {
     "vxtwitter": "vxtwitter", "vx": "vxtwitter",
     "twitterapi.io": "twitterapi.io", "twitterapiio": "twitterapi.io",
     "tio": "twitterapi.io",
+    "blipbird": "blipbird",
 }
 
 
@@ -809,10 +825,12 @@ def _build_single(name: str, bearer_token: Optional[str],
         return VxTwitterProvider()
     if key == "x-api-v2":
         return XApiV2Provider(bearer_token=bearer_token)
+    if key == "blipbird":
+        return BlipbirdProvider()
     if key == "twitterapi.io":
         return TwitterApiIOProvider(api_key=api_key)
     raise ProviderError(
-        "unknown provider %r (use fxtwitter|vxtwitter|x-api-v2|twitterapi.io, "
+        "unknown provider %r (use fxtwitter|vxtwitter|x-api-v2|blipbird|twitterapi.io, "
         "comma-separated for a fallback chain)" % name)
 
 
