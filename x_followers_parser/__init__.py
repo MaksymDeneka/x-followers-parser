@@ -4,13 +4,14 @@ from .analytics import get_post_analytics, summarize
 from .handles import (creds_field, is_url, looks_like_creds, normalize_handle,
                         parse_handles, parse_handles_strict)
 from .parser import BulkAborted, get_followers
-from .providers import (ChainProvider, FetchResult, FxTwitterProvider,
+from .providers import (BlipbirdProvider, ChainProvider, FetchResult, FxTwitterProvider,
                         RateLimited, TwitterApiIOProvider, XApiV2Provider,
                         classify_status, get_provider, is_transient_error)
 from .ratelimit import RateLimiter
 from .state import StateWriter, load_state
 
 __all__ = [
+    "BlipbirdProvider",
     "BulkAborted",
     "ChainProvider",
     "FetchResult",

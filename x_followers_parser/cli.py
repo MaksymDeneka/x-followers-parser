@@ -14,7 +14,7 @@ from .analytics import get_post_analytics
 from .handles import (creds_field, is_url, looks_like_creds, parse_handles,
                         parse_handles_strict)
 from .parser import BulkAborted, get_followers
-from .providers import (ChainProvider, FxTwitterProvider, ProviderError,
+from .providers import (BlipbirdProvider, ChainProvider, FxTwitterProvider, ProviderError,
                         TwitterApiIOProvider, VxTwitterProvider, XApiV2Provider,
                         batch_head,
                         get_provider, is_transient_error)
@@ -25,10 +25,11 @@ PROVIDER_CLASSES = {
     "vxtwitter": VxTwitterProvider,
     "x-api-v2": XApiV2Provider,
     "twitterapi.io": TwitterApiIOProvider,
+    "blipbird": BlipbirdProvider,
 }
 
 # Default shared request rate (req/s) when neither --rps nor --delay is given.
-DEFAULT_RPS = {"fxtwitter": 8.0, "vxtwitter": 3.0, "twitterapi.io": 5.0}
+DEFAULT_RPS = {"fxtwitter": 8.0, "vxtwitter": 3.0, "twitterapi.io": 5.0, "blipbird": 5.0}
 
 
 EXAMPLES = """examples:
@@ -67,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--provider", default="auto",
                    help="provider or comma-separated fallback chain (default: auto). "
                         "Choices: fxtwitter (free, no key), vxtwitter (free, no key), x-api-v2 (official, needs --bearer), "
-                        "twitterapi.io (cheap bulk, needs --api-key). "
+                        "blipbird (BLIPBIRD_API_KEY), twitterapi.io (legacy). "
                         "e.g. --provider x-api-v2,fxtwitter")
     p.add_argument("--bearer", default=None,
                    help="X API bearer token, comma-separated for rotation "
@@ -77,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=8, help="concurrency for per-handle providers (default: 8)")
     p.add_argument("--rps", type=float, default=None,
                    help="shared requests/sec cap across workers "
-                        "(defaults: fxtwitter 8, vxtwitter 3, twitterapi.io 5)")
+                        "(defaults: fxtwitter 8, vxtwitter 3, blipbird 5, twitterapi.io 5)")
     p.add_argument("--delay", type=float, default=None,
                    help="legacy: 1/delay used as shared rps when --rps is unset; "
                         "for x-api-v2 it paces batch calls (default 1.0s)")
